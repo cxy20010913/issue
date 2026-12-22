@@ -41,6 +41,10 @@ jobs:
           CARD_DATE: ${{ inputs.date }}
           DRY_RUN: ${{ inputs.dry_run }}
         run: |
+          if [ -z "$PUSHPLUS_TOKEN" ]; then
+            echo "PUSHPLUS_TOKEN secret is missing" >&2
+            exit 1
+          fi
           ARGS=()
           if [ -n "$CARD_DATE" ]; then ARGS+=(--date "$CARD_DATE"); fi
           if [ "$DRY_RUN" = "true" ]; then ARGS+=(--dry-run); fi
