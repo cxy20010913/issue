@@ -5,6 +5,16 @@ on:
     # GitHub Actions 使用 UTC；00:30 UTC = 北京时间 08:30
     - cron: '30 0 * * *'
   workflow_dispatch:
+    inputs:
+      date:
+        description: '可选：指定日期 YYYY-MM-DD（留空=北京时间今天）'
+        required: false
+        default: ''
+      dry_run:
+        description: '仅演练：不推送、不消耗卡片池'
+        required: false
+        type: boolean
+        default: false
 
 permissions:
   contents: write
@@ -28,7 +38,13 @@ jobs:
       - name: Push today's card
         env:
           PUSHPLUS_TOKEN: ${{ secrets.PUSHPLUS_TOKEN }}
-        run: node scripts/daily-push.mjs
+          CARD_DATE: ${{ inputs.date }}
+          DRY_RUN: ${{ inputs.dry_run }}
+        run: |
+          ARGS=()
+          if [ -n "$CARD_DATE" ]; then ARGS+=(--date "$CARD_DATE"); fi
+          if [ "$DRY_RUN" = "true" ]; then ARGS+=(--dry-run); fi
+          node scripts/daily-push.mjs "${ARGS[@]}"
 
       - name: Commit history
         run: |
