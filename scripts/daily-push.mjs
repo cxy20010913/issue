@@ -1,6 +1,7 @@
 #!/usr/bin/env node
 // 每天从预制卡片池取一张，替换日期、推送到微信、记录历史并从池中移出。
-// 用法：node scripts/daily-push.mjs [--date YYYY-MM-DD] [--dry-run]
+// 用法：node scripts/daily-push.mjs [--date YYYY-MM-DD] [--dry-run] [--wait-until HH:MM]
+// --wait-until：北京时间早于 HH:MM 时先等到该时间再推送（供定时任务提前触发时使用）。
 
 import fs from 'node:fs';
 import os from 'node:os';
@@ -27,6 +28,22 @@ function beijingDate() {
   return `${pick('year')}-${pick('month')}-${pick('day')}`;
 }
 
+function waitMsUntilBeijing(hhmm) {
+  const [hh, mm] = hhmm.split(':').map(Number);
+  const now = new Date();
+  const beijing = new Date(now.getTime() + 8 * 60 * 60 * 1000);
+  const target = Date.UTC(
+    beijing.getUTCFullYear(),
+    beijing.getUTCMonth(),
+    beijing.getUTCDate(),
+    hh,
+    mm,
+    0,
+    0,
+  ) - 8 * 60 * 60 * 1000;
+  return Math.max(0, target - now.getTime());
+}
+
 function escapeCell(value) {
   return String(value).replace(/\|/g, '\\|').replace(/\s+/g, ' ').trim();
 }
@@ -43,6 +60,11 @@ if (dateArg && !/^\d{4}-\d{2}-\d{2}$/.test(dateArg)) {
 }
 const date = dateArg || beijingDate();
 const dryRun = args.includes('--dry-run');
+const waitUntil = argValue('--wait-until');
+if (waitUntil && !/^([01]\d|2[0-3]):[0-5]\d$/.test(waitUntil)) {
+  console.error('--wait-until 格式应为 HH:MM（24 小时制）');
+  process.exit(1);
+}
 
 const cardsDir = path.join(ROOT, 'knowledge', 'cards');
 const poolDir = path.join(ROOT, 'knowledge', 'pool');
@@ -54,6 +76,19 @@ fs.mkdirSync(cardsDir, { recursive: true });
 if (fs.existsSync(cardPath)) {
   console.log(`今天（${date}）已经推送过卡片，跳过。`);
   process.exit(0);
+}
+
+// 定时任务可能在 08:30 前被触发；此时先等到 08:30，再推送。
+if (!dryRun && waitUntil && date === beijingDate()) {
+  const waitMs = waitMsUntilBeijing(waitUntil);
+  if (waitMs > 0) {
+    console.log(`北京时间 ${waitUntil} 前不推送，等待约 ${Math.ceil(waitMs / 60000)} 分钟……`);
+    await new Promise((resolve) => setTimeout(resolve, waitMs));
+    if (fs.existsSync(cardPath)) {
+      console.log(`今天（${date}）已经推送过卡片，跳过。`);
+      process.exit(0);
+    }
+  }
 }
 
 const poolFiles = fs.existsSync(poolDir)
