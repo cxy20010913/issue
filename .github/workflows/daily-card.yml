@@ -2,8 +2,14 @@ name: Daily Knowledge Card
 
 on:
   schedule:
-    # GitHub Actions 使用 UTC；00:30 UTC = 北京时间 08:30
-    - cron: '30 0 * * *'
+    # GitHub Actions 使用 UTC；北京时间 = UTC+8
+    # 提前多次触发：任务在 08:30 前启动时会等到 08:30 再推送
+    - cron: '45 23 * * *'   # 07:45
+    - cron: '0 0 * * *'     # 08:00
+    - cron: '15 0 * * *'    # 08:15
+    - cron: '30 0 * * *'    # 08:30
+    # 09:30 兜底补发
+    - cron: '30 1 * * *'
   workflow_dispatch:
     inputs:
       date:
@@ -26,6 +32,7 @@ concurrency:
 jobs:
   push:
     runs-on: ubuntu-latest
+    timeout-minutes: 90
     steps:
       - name: Checkout
         uses: actions/checkout@v4
@@ -35,11 +42,17 @@ jobs:
         with:
           node-version: '22'
 
+      - name: Sync latest default branch
+        run: |
+          git fetch origin main
+          git reset --hard origin/main
+
       - name: Push today's card
         env:
           PUSHPLUS_TOKEN: ${{ secrets.PUSHPLUS_TOKEN }}
           CARD_DATE: ${{ inputs.date }}
           DRY_RUN: ${{ inputs.dry_run }}
+          EVENT_NAME: ${{ github.event_name }}
         run: |
           if [ -z "$PUSHPLUS_TOKEN" ]; then
             echo "PUSHPLUS_TOKEN secret is missing" >&2
@@ -48,6 +61,9 @@ jobs:
           ARGS=()
           if [ -n "$CARD_DATE" ]; then ARGS+=(--date "$CARD_DATE"); fi
           if [ "$DRY_RUN" = "true" ]; then ARGS+=(--dry-run); fi
+          if [ "$EVENT_NAME" = "schedule" ] && [ "$DRY_RUN" != "true" ]; then
+            ARGS+=(--wait-until 08:30)
+          fi
           node scripts/daily-push.mjs "${ARGS[@]}"
 
       - name: Commit history
